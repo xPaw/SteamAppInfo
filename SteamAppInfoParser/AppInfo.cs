@@ -84,7 +84,7 @@ namespace SteamAppInfoParser
                 {
                     AppID = appid,
                     InfoState = reader.ReadUInt32(),
-                    LastUpdated = DateTimeFromUnixTime(reader.ReadUInt32()),
+                    LastUpdated = DateTime.UnixEpoch.AddSeconds(reader.ReadUInt32()),
                     Token = reader.ReadUInt64(),
                     Hash = new ReadOnlyCollection<byte>(reader.ReadBytes(20)),
                     ChangeNumber = reader.ReadUInt32(),
@@ -150,7 +150,7 @@ namespace SteamAppInfoParser
                 {
                     AppID = appid,
                     ChangeNumber = reader.ReadUInt32(),
-                    LastUpdated = DateTimeFromUnixTime(reader.ReadUInt32()),
+                    LastUpdated = DateTime.UnixEpoch.AddSeconds(reader.ReadUInt32()),
                     Token = reader.ReadUInt64(),
                     InfoState = reader.ReadBoolean() ? 1u : 2u, // 1 = prerelease, 2 = normal
                     Hash = new ReadOnlyCollection<byte>(reader.ReadBytes(20)),
@@ -186,11 +186,6 @@ namespace SteamAppInfoParser
             return new(stringPool);
         }
 
-        private static DateTime DateTimeFromUnixTime(uint unixTime)
-        {
-            return new DateTime(1970, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc).AddSeconds(unixTime);
-        }
-
         private static string ReadNullTermUtf8String(Stream stream)
         {
             var buffer = ArrayPool<byte>.Shared.Rent(32);
@@ -220,7 +215,7 @@ namespace SteamAppInfoParser
                 }
                 while (true);
 
-                return Encoding.UTF8.GetString(buffer[..position]);
+                return Encoding.UTF8.GetString(buffer.AsSpan(0, position));
             }
             finally
             {
