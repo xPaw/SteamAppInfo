@@ -7,7 +7,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Win32.Registry" Version="5.0.0" />
-    <PackageReference Include="ValveKeyValue" Version="0.70.0.499" />
+    <PackageReference Include="ValveKeyValue" Version="0.80.0.542" />
   </ItemGroup>
 
 </Project>
