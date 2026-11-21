@@ -16,24 +16,27 @@ class Program
 
         if (args.Length > 0)
         {
-            using var stream = File.OpenRead(args[0]);
+            var path = args[0];
+            int b;
 
             // Use the second byte to check the type of file
-            stream.ReadByte();
-            var b = stream.ReadByte();
-            stream.Position = 0;
+            using (var stream = File.OpenRead(path))
+            {
+                stream.ReadByte();
+                b = stream.ReadByte();
+            }
 
             if (b == 0x44)
             {
-                DumpAppInfo(stream);
+                DumpAppInfo(path);
             }
             else if (b == 0x55)
             {
-                DumpPackageInfo(stream);
+                DumpPackageInfo(path);
             }
             else
             {
-                Console.WriteLine($"\"{stream.Name}\" has unknown magic.");
+                Console.WriteLine($"\"{path}\" has unknown magic.");
                 return 1;
             }
 
@@ -48,25 +51,38 @@ class Program
             return 1;
         }
 
-        using (var stream = File.OpenRead(Path.Join(steamLocation, "appcache", "appinfo.vdf")))
+        var appInfoPath = Path.Join(steamLocation, "appcache", "appinfo.vdf");
+
+        if (!File.Exists(appInfoPath))
         {
-            DumpAppInfo(stream);
+            // Directory of shard files
+            appInfoPath = Path.Join(steamLocation, "appcache", "appinfo");
         }
 
-        using (var stream = File.OpenRead(Path.Join(steamLocation, "appcache", "packageinfo.vdf")))
-        {
-            DumpPackageInfo(stream);
-        }
+        DumpAppInfo(appInfoPath);
+        DumpPackageInfo(Path.Join(steamLocation, "appcache", "packageinfo.vdf"));
 
         return 0;
     }
 
-    private static void DumpAppInfo(FileStream inputStream)
+    private static void DumpAppInfo(string path)
     {
-        Console.WriteLine($"Reading {inputStream.Name}");
+        Console.WriteLine($"Reading {path}");
 
         var appInfo = new AppInfo();
-        appInfo.Read(inputStream);
+
+        if (Directory.Exists(path))
+        {
+            foreach (var filename in Directory.EnumerateFiles(path, "appinfo_*.vdf"))
+            {
+                appInfo.Read(filename);
+            }
+        }
+        else
+        {
+            appInfo.Read(path);
+        }
+
         Console.WriteLine($"{appInfo.Apps.Count} apps");
 
         using var stream = File.OpenWrite("appinfo_text.vdf");
@@ -86,12 +102,12 @@ class Program
         Console.WriteLine($"Saved to {stream.Name}");
     }
 
-    private static void DumpPackageInfo(FileStream inputStream)
+    private static void DumpPackageInfo(string path)
     {
-        Console.WriteLine($"Reading {inputStream.Name}");
+        Console.WriteLine($"Reading {path}");
 
         var packageInfo = new PackageInfo();
-        packageInfo.Read(inputStream);
+        packageInfo.Read(path);
         Console.WriteLine($"{packageInfo.Packages.Count} packages");
 
         using var stream = File.OpenWrite("packageinfo_text.vdf");

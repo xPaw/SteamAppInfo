@@ -41,12 +41,18 @@ namespace SteamAppInfoParser
                 throw new InvalidDataException($"Unknown magic header: {magic:X}");
             }
 
-            if (version < 39 || version > 41)
+            if (version < 39 || version > 42)
             {
                 throw new InvalidDataException($"Unknown magic version: {version}");
             }
 
             Universe = (EUniverse)reader.ReadUInt32();
+
+            if (version >= 42)
+            {
+                ReadShard(reader);
+                return;
+            }
 
             var options = new KVSerializerOptions();
 
@@ -56,16 +62,8 @@ namespace SteamAppInfoParser
                 var offset = reader.BaseStream.Position;
                 reader.BaseStream.Position = stringTableOffset;
                 var stringCount = reader.ReadUInt32();
-                var stringPool = new string[stringCount];
-
-                for (var i = 0; i < stringCount; i++)
-                {
-                    stringPool[i] = ReadNullTermUtf8String(reader.BaseStream);
-                }
-
+                options.StringTable = ReadStringTable(reader.BaseStream, stringCount);
                 reader.BaseStream.Position = offset;
-
-                options.StringTable = new(stringPool);
             }
 
             var deserializer = KVSerializer.Create(KVSerializationFormat.KeyValues1Binary);
@@ -107,6 +105,85 @@ namespace SteamAppInfoParser
                 Apps.Add(app);
             }
             while (true);
+        }
+
+        /// <summary>
+        /// Reads a shard file positioned after the magic and universe.
+        /// </summary>
+        private void ReadShard(BinaryReader reader)
+        {
+            var input = reader.BaseStream;
+            var deserializer = KVSerializer.Create(KVSerializationFormat.KeyValues1Binary);
+
+            reader.ReadUInt32(); // shard index
+            reader.ReadUInt32(); // shard count
+            var appCount = reader.ReadUInt32();
+            var indexSize = reader.ReadUInt32();
+            var stringCount = reader.ReadUInt32();
+            var stringTableSize = reader.ReadUInt32();
+            reader.ReadUInt32(); // data size
+            reader.ReadUInt32(); // crc32 of index and string table
+            reader.ReadUInt32(); // crc32 of header
+
+            var indexOffset = input.Position;
+            var stringTableOffset = indexOffset + indexSize;
+            var dataStart = stringTableOffset + stringTableSize;
+
+            input.Position = stringTableOffset;
+
+            var options = new KVSerializerOptions
+            {
+                StringTable = ReadStringTable(input, stringCount),
+            };
+
+            input.Position = indexOffset;
+
+            for (var i = 0; i < appCount; i++)
+            {
+                var appid = reader.ReadUInt32();
+                var dataOffset = reader.ReadUInt32();
+                var dataSize = reader.ReadUInt32();
+                var summarySize = reader.ReadUInt32();
+                var nextEntry = input.Position + summarySize;
+
+                var app = new App
+                {
+                    AppID = appid,
+                    ChangeNumber = reader.ReadUInt32(),
+                    LastUpdated = DateTimeFromUnixTime(reader.ReadUInt32()),
+                    Token = reader.ReadUInt64(),
+                    InfoState = reader.ReadBoolean() ? 1u : 2u, // 1 = prerelease, 2 = normal
+                    Hash = new ReadOnlyCollection<byte>(reader.ReadBytes(20)),
+                };
+
+                input.Position = dataStart + dataOffset;
+                var end = input.Position + dataSize;
+
+                app.BinaryDataHash = new ReadOnlyCollection<byte>(reader.ReadBytes(20));
+                app.Data = deserializer.Deserialize(input, options);
+
+                if (input.Position != end)
+                {
+                    throw new InvalidDataException();
+                }
+
+                // Skip summary values derived from the binary VDF
+                input.Position = nextEntry;
+
+                Apps.Add(app);
+            }
+        }
+
+        private static StringTable ReadStringTable(Stream stream, uint stringCount)
+        {
+            var stringPool = new string[stringCount];
+
+            for (var i = 0; i < stringCount; i++)
+            {
+                stringPool[i] = ReadNullTermUtf8String(stream);
+            }
+
+            return new(stringPool);
         }
 
         private static DateTime DateTimeFromUnixTime(uint unixTime)
